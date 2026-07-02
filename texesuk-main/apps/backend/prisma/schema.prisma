@@ -1,0 +1,934 @@
+// ===========================================
+// Texesuk Database Schema
+// ===========================================
+// This is the single source of truth for the backend database.
+// Design for scalability, maintainability, and clean architecture.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ===========================================
+// Enums
+// ===========================================
+
+enum UserRole {
+  ADMIN
+  ORGANIZER
+  CLIENT
+  DEVELOPER
+  PARTICIPANT
+
+  @@map("user_role")
+}
+
+enum AccountStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  PENDING
+
+  @@map("account_status")
+}
+
+enum HackathonStatus {
+  DRAFT
+  PUBLISHED
+  ACTIVE
+  COMPLETED
+  CANCELLED
+
+  @@map("hackathon_status")
+}
+
+enum RegistrationStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  WAITLISTED
+
+  @@map("registration_status")
+}
+
+enum AssessmentType {
+  QUIZ
+  ASSIGNMENT
+  PROJECT
+  INTERVIEW
+
+  @@map("assessment_type")
+}
+
+enum QuestionType {
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+  SHORT_ANSWER
+  CODE
+  FILE_UPLOAD
+
+  @@map("question_type")
+}
+
+enum SubmissionStatus {
+  DRAFT
+  SUBMITTED
+  GRADED
+  RETURNED
+
+  @@map("submission_status")
+}
+
+enum ProjectStatus {
+  PROPOSAL
+  APPROVED
+  IN_PROGRESS
+  REVIEW
+  COMPLETED
+  CANCELLED
+
+  @@map("project_status")
+}
+
+enum MilestoneStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  OVERDUE
+
+  @@map("milestone_status")
+}
+
+enum PaymentStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  REFUNDED
+  CANCELLED
+
+  @@map("payment_status")
+}
+
+enum PaymentMethod {
+  CREDIT_CARD
+  DEBIT_CARD
+  BANK_TRANSFER
+  PAYPAL
+  STRIPE
+  CRYPTO
+
+  @@map("payment_method")
+}
+
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PAID
+  OVERDUE
+  CANCELLED
+
+  @@map("invoice_status")
+}
+
+enum NotificationType {
+  SYSTEM
+  HACKATHON
+  PROJECT
+  PAYMENT
+  ASSESSMENT
+  CERTIFICATE
+
+  @@map("notification_type")
+}
+
+enum FileCategory {
+  AVATAR
+  DOCUMENT
+  SUBMISSION
+  CERTIFICATE
+  HACKATHON_ASSET
+  PROJECT_FILE
+
+  @@map("file_category")
+}
+
+enum ActivityAction {
+  CREATED
+  UPDATED
+  DELETED
+  LOGIN
+  LOGOUT
+  SUBMITTED
+  GRADED
+  APPROVED
+  REJECTED
+
+  @@map("activity_action")
+}
+
+// ===========================================
+// Core Models
+// ===========================================
+
+/// User accounts and authentication
+model User {
+  id            String        @id @default(uuid()) @db.Uuid
+  email         String        @unique @db.VarChar(255)
+  passwordHash  String        @map("password_hash") @db.VarChar(255)
+  firstName     String        @map("first_name") @db.VarChar(100)
+  lastName      String        @map("last_name") @db.VarChar(100)
+  phone         String?       @db.VarChar(20)
+  avatar        String?       @db.VarChar(500)
+  role          UserRole      @default(PARTICIPANT)
+  status        AccountStatus @default(ACTIVE)
+  emailVerified Boolean       @default(false) @map("email_verified")
+  lastLoginAt   DateTime?     @map("last_login_at")
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+  deletedAt     DateTime?     @map("deleted_at")
+
+  // Relations
+  refreshTokens          RefreshToken[]
+  sessions               Session[]
+  organizerProfile       OrganizerProfile?
+  clientProfile          ClientProfile?
+  developerProfile       DeveloperProfile?
+  participantProfile     ParticipantProfile?
+  hackathonRegistrations HackathonRegistration[]
+  projects               Project[]               @relation("ProjectOwner")
+  developerAssignments   DeveloperAssignment[]
+  payments               Payment[]
+  certificates           Certificate[]
+  notifications          Notification[]
+  notificationPrefs      NotificationPreference?
+  activityLogs           ActivityLog[]
+  auditLogs              AuditLog[]              @relation("AuditUser")
+  gradedSubmissions      Submission[]            @relation("GradedSubmissions")
+  questionBanks          QuestionBank[]
+  files                  File[]
+
+  @@index([email])
+  @@index([role])
+  @@index([status])
+  @@index([createdAt])
+  @@map("users")
+}
+
+/// Refresh token storage for JWT rotation
+model RefreshToken {
+  id        String   @id @default(uuid()) @db.Uuid
+  token     String   @unique @db.VarChar(500)
+  userId    String   @map("user_id") @db.Uuid
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([token])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+/// Active user sessions
+model Session {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  userAgent    String?  @map("user_agent") @db.VarChar(500)
+  ipAddress    String?  @map("ip_address") @db.VarChar(45)
+  lastActiveAt DateTime @default(now()) @map("last_active_at")
+  expiresAt    DateTime @map("expires_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+// ===========================================
+// Organization & Profile Models
+// ===========================================
+
+/// Organizations and companies
+model Organization {
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String    @db.VarChar(200)
+  slug        String    @unique @db.VarChar(200)
+  description String?   @db.Text
+  logo        String?   @db.VarChar(500)
+  website     String?   @db.VarChar(500)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  // Relations
+  organizerProfiles OrganizerProfile[]
+  hackathons        Hackathon[]
+  projects          Project[]
+
+  @@index([slug])
+  @@index([createdAt])
+  @@map("organizations")
+}
+
+/// Organizer profile linked to user
+model OrganizerProfile {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @unique @map("user_id") @db.Uuid
+  organizationId String?  @map("organization_id") @db.Uuid
+  bio            String?  @db.Text
+  website        String?  @db.VarChar(500)
+  linkedin       String?  @db.VarChar(500)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  hackathons   Hackathon[]
+
+  @@index([userId])
+  @@index([organizationId])
+  @@map("organizer_profiles")
+}
+
+/// Client profile linked to user
+model ClientProfile {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @unique @map("user_id") @db.Uuid
+  companyName  String?  @map("company_name") @db.VarChar(200)
+  industry     String?  @db.VarChar(100)
+  budget       Decimal? @db.Decimal(12, 2)
+  requirements String?  @db.Text
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  projects Project[]
+
+  @@index([userId])
+  @@map("client_profiles")
+}
+
+/// Developer profile linked to user
+model DeveloperProfile {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @unique @map("user_id") @db.Uuid
+  bio        String?  @db.Text
+  github     String?  @db.VarChar(200)
+  linkedin   String?  @db.VarChar(500)
+  portfolio  String?  @db.VarChar(500)
+  experience Int?     @default(0)
+  hourlyRate Decimal? @map("hourly_rate") @db.Decimal(8, 2)
+  available  Boolean  @default(true)
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user             User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skills           DeveloperSkill[]
+  assignments      DeveloperAssignment[]
+  submissions      Submission[]
+  projectProposals ProjectProposal[]
+
+  @@index([userId])
+  @@index([available])
+  @@map("developer_profiles")
+}
+
+/// Participant profile linked to user
+model ParticipantProfile {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @unique @map("user_id") @db.Uuid
+  bio            String?  @db.Text
+  university     String?  @db.VarChar(200)
+  graduationYear Int?     @map("graduation_year")
+  gpa            Decimal? @db.Decimal(3, 2)
+  resume         String?  @db.VarChar(500)
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user          User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  registrations HackathonRegistration[]
+  submissions   Submission[]
+
+  @@index([userId])
+  @@map("participant_profiles")
+}
+
+// ===========================================
+// Skills & Tags
+// ===========================================
+
+/// Skills database
+model Skill {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique @db.VarChar(100)
+  category  String?  @db.VarChar(100)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  developerSkills DeveloperSkill[]
+
+  @@index([name])
+  @@index([category])
+  @@map("skills")
+}
+
+/// Developer-Skill many-to-many
+model DeveloperSkill {
+  id          String   @id @default(uuid()) @db.Uuid
+  developerId String   @map("developer_id") @db.Uuid
+  skillId     String   @map("skill_id") @db.Uuid
+  proficiency Int?     @default(1)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  // Relations
+  developer DeveloperProfile @relation(fields: [developerId], references: [id], onDelete: Cascade)
+  skill     Skill            @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([developerId, skillId])
+  @@index([developerId])
+  @@index([skillId])
+  @@map("developer_skills")
+}
+
+/// Tags for categorization
+model Tag {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique @db.VarChar(100)
+  color     String?  @db.VarChar(7)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  projectTags ProjectTag[]
+
+  @@index([name])
+  @@map("tags")
+}
+
+/// Project-Tag many-to-many
+model ProjectTag {
+  id        String   @id @default(uuid()) @db.Uuid
+  projectId String   @map("project_id") @db.Uuid
+  tagId     String   @map("tag_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tag     Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, tagId])
+  @@index([projectId])
+  @@index([tagId])
+  @@map("project_tags")
+}
+
+// ===========================================
+// Hackathon Models
+// ===========================================
+
+/// Hackathon events
+model Hackathon {
+  id                   String          @id @default(uuid()) @db.Uuid
+  title                String          @db.VarChar(300)
+  slug                 String          @unique @db.VarChar(300)
+  description          String          @db.Text
+  rules                String?         @db.Text
+  prizePool            Decimal?        @map("prize_pool") @db.Decimal(12, 2)
+  currency             String          @default("USD") @db.VarChar(3)
+  status               HackathonStatus @default(DRAFT)
+  startDate            DateTime        @map("start_date")
+  endDate              DateTime        @map("end_date")
+  registrationDeadline DateTime?       @map("registration_deadline")
+  maxParticipants      Int?            @map("max_participants")
+  organizerId          String          @map("organizer_id") @db.Uuid
+  organizationId       String?         @map("organization_id") @db.Uuid
+  createdAt            DateTime        @default(now()) @map("created_at")
+  updatedAt            DateTime        @updatedAt @map("updated_at")
+  deletedAt            DateTime?       @map("deleted_at")
+
+  // Relations
+  organizer     OrganizerProfile        @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  organization  Organization?           @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  registrations HackathonRegistration[]
+  assessments   Assessment[]
+
+  @@index([slug])
+  @@index([status])
+  @@index([organizerId])
+  @@index([organizationId])
+  @@index([startDate])
+  @@index([endDate])
+  @@map("hackathons")
+}
+
+/// Hackathon registrations
+model HackathonRegistration {
+  id            String             @id @default(uuid()) @db.Uuid
+  hackathonId   String             @map("hackathon_id") @db.Uuid
+  participantId String             @map("participant_id") @db.Uuid
+  status        RegistrationStatus @default(PENDING)
+  teamName      String?            @map("team_name") @db.VarChar(100)
+  motivation    String?            @db.Text
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  // Relations
+  hackathon   Hackathon          @relation(fields: [hackathonId], references: [id], onDelete: Cascade)
+  participant ParticipantProfile @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  user        User?              @relation(fields: [userId], references: [id])
+  userId      String?            @db.Uuid
+
+  @@unique([hackathonId, participantId])
+  @@index([hackathonId])
+  @@index([participantId])
+  @@index([status])
+  @@map("hackathon_registrations")
+}
+
+// ===========================================
+// Assessment Models
+// ===========================================
+
+/// Assessments for hackathons or courses
+model Assessment {
+  id           String         @id @default(uuid()) @db.Uuid
+  title        String         @db.VarChar(300)
+  description  String?        @db.Text
+  type         AssessmentType @default(QUIZ)
+  hackathonId  String?        @map("hackathon_id") @db.Uuid
+  duration     Int? // Duration in minutes
+  totalPoints  Int            @default(0) @map("total_points")
+  passingScore Int?           @map("passing_score")
+  startDate    DateTime?      @map("start_date")
+  endDate      DateTime?      @map("end_date")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  hackathon   Hackathon?           @relation(fields: [hackathonId], references: [id], onDelete: SetNull)
+  questions   AssessmentQuestion[]
+  submissions Submission[]
+
+  @@index([hackathonId])
+  @@index([type])
+  @@index([startDate])
+  @@index([endDate])
+  @@map("assessments")
+}
+
+/// Question bank for assessments
+model QuestionBank {
+  id          String   @id @default(uuid()) @db.Uuid
+  title       String   @db.VarChar(300)
+  description String?  @db.Text
+  category    String?  @db.VarChar(100)
+  createdBy   String   @map("created_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  creator             User                 @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  assessmentQuestions AssessmentQuestion[]
+
+  @@index([category])
+  @@index([createdBy])
+  @@map("question_bank")
+}
+
+/// Questions linked to assessments
+model AssessmentQuestion {
+  id             String       @id @default(uuid()) @db.Uuid
+  assessmentId   String       @map("assessment_id") @db.Uuid
+  questionBankId String?      @map("question_bank_id") @db.Uuid
+  questionText   String       @map("question_text") @db.Text
+  questionType   QuestionType @map("question_type")
+  options        Json? // For multiple choice options
+  correctAnswer  String?      @map("correct_answer") @db.Text
+  points         Int          @default(1)
+  order          Int          @default(0)
+  createdAt      DateTime     @default(now()) @map("created_at")
+
+  // Relations
+  assessment   Assessment         @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  questionBank QuestionBank?      @relation(fields: [questionBankId], references: [id], onDelete: SetNull)
+  answers      SubmissionAnswer[]
+
+  @@index([assessmentId])
+  @@index([questionBankId])
+  @@map("assessment_questions")
+}
+
+// ===========================================
+// Submission Models
+// ===========================================
+
+/// User submissions for assessments
+model Submission {
+  id            String           @id @default(uuid()) @db.Uuid
+  assessmentId  String           @map("assessment_id") @db.Uuid
+  participantId String?          @map("participant_id") @db.Uuid
+  developerId   String?          @map("developer_id") @db.Uuid
+  status        SubmissionStatus @default(DRAFT)
+  score         Int?
+  feedback      String?          @db.Text
+  submittedAt   DateTime?        @map("submitted_at")
+  gradedAt      DateTime?        @map("graded_at")
+  gradedBy      String?          @map("graded_by") @db.Uuid
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  // Relations
+  assessment  Assessment          @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+  participant ParticipantProfile? @relation(fields: [participantId], references: [id], onDelete: SetNull)
+  developer   DeveloperProfile?   @relation(fields: [developerId], references: [id], onDelete: SetNull)
+  grader      User?               @relation("GradedSubmissions", fields: [gradedBy], references: [id], onDelete: SetNull)
+  answers     SubmissionAnswer[]
+
+  @@index([assessmentId])
+  @@index([participantId])
+  @@index([developerId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("submissions")
+}
+
+/// Individual answers in a submission
+model SubmissionAnswer {
+  id           String   @id @default(uuid()) @db.Uuid
+  submissionId String   @map("submission_id") @db.Uuid
+  questionId   String   @map("question_id") @db.Uuid
+  answerText   String?  @map("answer_text") @db.Text
+  answerFile   String?  @map("answer_file") @db.VarChar(500)
+  isCorrect    Boolean? @map("is_correct")
+  points       Int?
+  feedback     String?  @db.Text
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  // Relations
+  submission Submission         @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  question   AssessmentQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([submissionId, questionId])
+  @@index([submissionId])
+  @@index([questionId])
+  @@map("submission_answers")
+}
+
+// ===========================================
+// Project Models
+// ===========================================
+
+/// Projects for clients
+model Project {
+  id             String        @id @default(uuid()) @db.Uuid
+  title          String        @db.VarChar(300)
+  slug           String        @unique @db.VarChar(300)
+  description    String        @db.Text
+  status         ProjectStatus @default(PROPOSAL)
+  budget         Decimal?      @db.Decimal(12, 2)
+  currency       String        @default("USD") @db.VarChar(3)
+  startDate      DateTime?     @map("start_date")
+  endDate        DateTime?     @map("end_date")
+  ownerId        String        @map("owner_id") @db.Uuid
+  clientId       String?       @map("client_id") @db.Uuid
+  organizationId String?       @map("organization_id") @db.Uuid
+  createdAt      DateTime      @default(now()) @map("created_at")
+  updatedAt      DateTime      @updatedAt @map("updated_at")
+  deletedAt      DateTime?     @map("deleted_at")
+
+  // Relations
+  owner        User                  @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  client       ClientProfile?        @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  organization Organization?         @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  proposals    ProjectProposal[]
+  milestones   ProjectMilestone[]
+  assignments  DeveloperAssignment[]
+  tags         ProjectTag[]
+  payments     Payment[]
+  invoices     Invoice[]
+
+  @@index([slug])
+  @@index([status])
+  @@index([ownerId])
+  @@index([clientId])
+  @@index([organizationId])
+  @@index([createdAt])
+  @@map("projects")
+}
+
+/// Project proposals
+model ProjectProposal {
+  id               String   @id @default(uuid()) @db.Uuid
+  projectId        String   @map("project_id") @db.Uuid
+  developerId      String   @map("developer_id") @db.Uuid
+  coverLetter      String?  @map("cover_letter") @db.Text
+  proposedBudget   Decimal? @map("proposed_budget") @db.Decimal(12, 2)
+  proposedTimeline Int?     @map("proposed_timeline") // Days
+  status           String   @default("pending") @db.VarChar(50)
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  developer DeveloperProfile @relation(fields: [developerId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, developerId])
+  @@index([projectId])
+  @@index([developerId])
+  @@map("project_proposals")
+}
+
+/// Project milestones
+model ProjectMilestone {
+  id          String          @id @default(uuid()) @db.Uuid
+  projectId   String          @map("project_id") @db.Uuid
+  title       String          @db.VarChar(300)
+  description String?         @db.Text
+  status      MilestoneStatus @default(PENDING)
+  dueDate     DateTime?       @map("due_date")
+  completedAt DateTime?       @map("completed_at")
+  amount      Decimal?        @db.Decimal(12, 2)
+  order       Int             @default(0)
+  createdAt   DateTime        @default(now()) @map("created_at")
+  updatedAt   DateTime        @updatedAt @map("updated_at")
+
+  // Relations
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([status])
+  @@index([dueDate])
+  @@map("project_milestones")
+}
+
+/// Developer assignments to projects
+model DeveloperAssignment {
+  id          String    @id @default(uuid()) @db.Uuid
+  projectId   String    @map("project_id") @db.Uuid
+  developerId String    @map("developer_id") @db.Uuid
+  role        String?   @db.VarChar(100)
+  hourlyRate  Decimal?  @map("hourly_rate") @db.Decimal(8, 2)
+  startDate   DateTime? @map("start_date")
+  endDate     DateTime? @map("end_date")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  project   Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  developer DeveloperProfile @relation(fields: [developerId], references: [id], onDelete: Cascade)
+  user      User?            @relation(fields: [userId], references: [id])
+  userId    String?          @db.Uuid
+
+  @@unique([projectId, developerId])
+  @@index([projectId])
+  @@index([developerId])
+  @@map("developer_assignments")
+}
+
+// ===========================================
+// Payment & Invoice Models
+// ===========================================
+
+/// Payments for projects
+model Payment {
+  id            String         @id @default(uuid()) @db.Uuid
+  projectId     String         @map("project_id") @db.Uuid
+  userId        String         @map("user_id") @db.Uuid
+  amount        Decimal        @db.Decimal(12, 2)
+  currency      String         @default("USD") @db.VarChar(3)
+  status        PaymentStatus  @default(PENDING)
+  method        PaymentMethod?
+  transactionId String?        @map("transaction_id") @db.VarChar(200)
+  metadata      Json?
+  paidAt        DateTime?      @map("paid_at")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  // Relations
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([userId])
+  @@index([status])
+  @@index([transactionId])
+  @@map("payments")
+}
+
+/// Invoices for projects
+model Invoice {
+  id            String        @id @default(uuid()) @db.Uuid
+  projectId     String        @map("project_id") @db.Uuid
+  invoiceNumber String        @unique @map("invoice_number") @db.VarChar(50)
+  status        InvoiceStatus @default(DRAFT)
+  subtotal      Decimal       @db.Decimal(12, 2)
+  tax           Decimal       @default(0) @db.Decimal(12, 2)
+  total         Decimal       @db.Decimal(12, 2)
+  currency      String        @default("USD") @db.VarChar(3)
+  dueDate       DateTime?     @map("due_date")
+  paidAt        DateTime?     @map("paid_at")
+  notes         String?       @db.Text
+  createdAt     DateTime      @default(now()) @map("created_at")
+  updatedAt     DateTime      @updatedAt @map("updated_at")
+
+  // Relations
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+  @@index([invoiceNumber])
+  @@index([status])
+  @@index([dueDate])
+  @@map("invoices")
+}
+
+// ===========================================
+// Certificate Model
+// ===========================================
+
+/// Certificates issued to users
+model Certificate {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  title       String    @db.VarChar(300)
+  description String?   @db.Text
+  issuedAt    DateTime  @default(now()) @map("issued_at")
+  expiresAt   DateTime? @map("expires_at")
+  fileUrl     String?   @map("file_url") @db.VarChar(500)
+  issuerName  String?   @map("issuer_name") @db.VarChar(200)
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([issuedAt])
+  @@map("certificates")
+}
+
+// ===========================================
+// Notification Models
+// ===========================================
+
+/// User notifications
+model Notification {
+  id        String           @id @default(uuid()) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType @default(SYSTEM)
+  title     String           @db.VarChar(300)
+  message   String           @db.Text
+  read      Boolean          @default(false)
+  metadata  Json?
+  createdAt DateTime         @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([read])
+  @@index([createdAt])
+  @@map("notifications")
+}
+
+/// User notification preferences
+model NotificationPreference {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @unique @map("user_id") @db.Uuid
+  emailEnabled Boolean  @default(true) @map("email_enabled")
+  pushEnabled  Boolean  @default(true) @map("push_enabled")
+  smsEnabled   Boolean  @default(false) @map("sms_enabled")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
+}
+
+// ===========================================
+// File Model
+// ===========================================
+
+/// Uploaded files
+model File {
+  id           String       @id @default(uuid()) @db.Uuid
+  userId       String       @map("user_id") @db.Uuid
+  name         String       @db.VarChar(300)
+  originalName String       @map("original_name") @db.VarChar(300)
+  mimeType     String       @map("mime_type") @db.VarChar(100)
+  size         Int // Size in bytes
+  url          String       @db.VarChar(500)
+  category     FileCategory @default(DOCUMENT)
+  metadata     Json?
+  createdAt    DateTime     @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([category])
+  @@index([createdAt])
+  @@map("files")
+}
+
+// ===========================================
+// Activity & Audit Logs
+// ===========================================
+
+/// User activity logs
+model ActivityLog {
+  id        String         @id @default(uuid()) @db.Uuid
+  userId    String         @map("user_id") @db.Uuid
+  action    ActivityAction
+  entity    String         @db.VarChar(100)
+  entityId  String?        @map("entity_id") @db.Uuid
+  details   Json?
+  ipAddress String?        @map("ip_address") @db.VarChar(45)
+  userAgent String?        @map("user_agent") @db.VarChar(500)
+  createdAt DateTime       @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([action])
+  @@index([entity])
+  @@index([entityId])
+  @@index([createdAt])
+  @@map("activity_logs")
+}
+
+/// Audit logs for compliance
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid
+  action     String   @db.VarChar(100)
+  entityType String   @map("entity_type") @db.VarChar(100)
+  entityId   String?  @map("entity_id") @db.Uuid
+  oldValues  Json?    @map("old_values")
+  newValues  Json?    @map("new_values")
+  ipAddress  String?  @map("ip_address") @db.VarChar(45)
+  userAgent  String?  @map("user_agent") @db.VarChar(500)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User? @relation("AuditUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@index([entityType])
+  @@index([entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}

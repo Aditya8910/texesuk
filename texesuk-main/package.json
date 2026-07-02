@@ -1,0 +1,39 @@
+{
+  "name": "texesuk",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm -r --parallel run dev",
+    "dev:frontend": "pnpm --filter @texesuk/frontend dev",
+    "dev:backend": "pnpm --filter @texesuk/backend dev",
+    "build": "pnpm -r run build",
+    "lint": "pnpm -r run lint",
+    "lint:fix": "pnpm -r run lint:fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "pnpm -r run typecheck",
+    "clean": "pnpm -r run clean && rm -rf node_modules",
+    "verify": "pnpm run lint && pnpm run typecheck && pnpm run build",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down",
+    "docker:restart": "docker compose restart",
+    "docker:logs": "docker compose logs -f",
+    "docker:ps": "docker compose ps",
+    "docker:clean": "docker compose down -v",
+    "db:generate": "pnpm --filter @texesuk/backend run db:generate",
+    "db:push": "pnpm --filter @texesuk/backend run db:push",
+    "db:studio": "pnpm --filter @texesuk/backend run db:studio",
+    "db:reset": "pnpm --filter @texesuk/backend run db:reset",
+    "env:check": "node scripts/check-env.js"
+  },
+  "devDependencies": {
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.62.1"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "packageManager": "pnpm@9.15.9"
+}
